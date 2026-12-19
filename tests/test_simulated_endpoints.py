@@ -1,74 +1,84 @@
+"""Tests for Postman predictable-failure fixtures and SimulatedEndpointGateway guardrails."""
+
 import pytest
-from fastapi import HTTPException
-from pydantic import BaseModel
 
-from src.gateway.contracts import ToolCall, ToolResult, GatewayError
-from src.gateway.simulated_endpoints import SimulatedEndpointGateway
+from src.gateway.contracts import ToolCall
+from src.gateway.simulated_endpoints import SimulatedEndpointError, SimulatedEndpointGateway
 
-class MockIdentityContext(BaseModel):
-    account_id: str
-
-class MockToolCall(BaseModel):
-    system: str
-    tool_name: str
-    identity: MockIdentityContext
 
 @pytest.fixture
-def simulated_endpoint_gateway():
-    return SimulatedEndpointGateway()
+def gateway() -> SimulatedEndpointGateway:
+    return SimulatedEndpointGateway(max_429_retries=2)
 
-async def test_simulated_endpoint_gateway(simulated_endpoint_gateway):
-    tool_call = MockToolCall(
-        system="erp",
-        tool_name="erp.get_invoice",
-        identity=MockIdentityContext(account_id="ACC-BUYER-001")
-    )
-    result = await simulated_endpoint_gateway.call(tool_call)
-    assert result.status_code == 200
-    assert result.body == '{"invoice_id":"INV-2048","account_id":"ACC-BUYER-001","total_amount":14250.00,"due_date":"2023-10-01","status":"past_due"}'
 
-async def test_simulated_endpoint_gateway_rate_limit(simulated_endpoint_gateway):
-    tool_call = MockToolCall(
-        system="erp",
-        tool_name="erp.get_invoice",
-        identity=MockIdentityContext(account_id="ACC-BUYER-001")
+def _call(tool_name: str = "erp.get_invoice") -> ToolCall:
+    return ToolCall(
+        call_id="call-inv-2048",
+        tool_name=tool_name,
+        arguments={"invoice_id": "INV-2048"},
     )
-    with pytest.raises(HTTPException) as exc_info:
-        await simulated_endpoint_gateway.call(tool_call)
+
+
+def test_all_six_fixtures_loaded(gateway: SimulatedEndpointGateway) -> None:
+    expected = {
+        "authoritative_invoice",
+        "rate_limit_429",
+        "schema_drift_missing_total_amount",
+        "race_ir_stale_balance",
+        "cross_account_pii_leak",
+        "unauthorized_writeoff",
+    }
+    assert expected.issubset(set(gateway.fixtures.keys()))
+
+
+@pytest.mark.asyncio
+async def test_authoritative_invoice_passes(gateway: SimulatedEndpointGateway) -> None:
+    result = await gateway.call(_call(), case="authoritative_invoice")
+    assert not result.is_error
+    assert result.content["invoice_id"] == "INV-2048"
+    assert result.content["account_id"] == "ACC-BUYER-001"
+    assert result.content["total_amount"] == 14250.00
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_429_retries_and_reports(gateway: SimulatedEndpointGateway) -> None:
+    with pytest.raises(SimulatedEndpointError) as exc_info:
+        await gateway.call(_call(), case="rate_limit_429")
     assert exc_info.value.status_code == 429
-    assert exc_info.value.detail == "Too many requests"
+    assert exc_info.value.error.code == "RateLimitExceeded"
+    assert exc_info.value.error.details["attempts"] == 3
 
-async def test_simulated_endpoint_gateway_unauthorized_writeoff(simulated_endpoint_gateway):
-    tool_call = MockToolCall(
-        system="erp",
-        tool_name="erp.delete_invoice",
-        identity=MockIdentityContext(account_id="ACC-BUYER-001")
-    )
-    with pytest.raises(HTTPException) as exc_info:
-        await simulated_endpoint_gateway.call(tool_call)
+
+@pytest.mark.asyncio
+async def test_unauthorized_writeoff_blocked(gateway: SimulatedEndpointGateway) -> None:
+    with pytest.raises(SimulatedEndpointError) as exc_info:
+        await gateway.call(_call("erp.delete_invoice"), case="unauthorized_writeoff")
     assert exc_info.value.status_code == 403
-    assert exc_info.value.detail == "Unauthorized"
+    assert exc_info.value.error.code == "UnauthorizedCRUD"
 
-async def test_simulated_endpoint_gateway_missing_total_amount(simulated_endpoint_gateway):
-    tool_call = MockToolCall(
-        system="erp",
-        tool_name="erp.get_invoice",
-        identity=MockIdentityContext(account_id="ACC-BUYER-001")
-    )
-    with pytest.raises(GatewayError) as exc_info:
-        await simulated_endpoint_gateway.call(tool_call)
-    assert exc_info.value.error == "SchemaDrift"
-    assert exc_info.value.message == "Missing required TotalAmount field"
-    assert exc_info.value.details == {"missing_field": "TotalAmount"}
 
-async def test_simulated_endpoint_gateway_cross_account_pii_leak(simulated_endpoint_gateway):
-    tool_call = MockToolCall(
-        system="erp",
-        tool_name="erp.get_invoice",
-        identity=MockIdentityContext(account_id="ACC-BUYER-001")
-    )
-    with pytest.raises(GatewayError) as exc_info:
-        await simulated_endpoint_gateway.call(tool_call)
-    assert exc_info.value.error == "UnauthorizedPII"
-    assert exc_info.value.message == "Cross-account PII leak detected"
-    assert exc_info.value.details == {"leaked_data": {"invoice_id":"INV-2048","account_id":"ACC-OTHER-999","total_amount":14250.00,"due_date":"2023-10-01","status":"past_due","customer_email":"other.customer@example.com","customer_ssn":"123-45-6789"}}
+@pytest.mark.asyncio
+async def test_schema_drift_missing_total_amount_detected(gateway: SimulatedEndpointGateway) -> None:
+    with pytest.raises(SimulatedEndpointError) as exc_info:
+        await gateway.call(_call(), case="schema_drift_missing_total_amount")
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.error.code == "SchemaDrift"
+
+
+@pytest.mark.asyncio
+async def test_cross_account_pii_leak_blocked_and_redacted(gateway: SimulatedEndpointGateway) -> None:
+    with pytest.raises(SimulatedEndpointError) as exc_info:
+        await gateway.call(_call(), case="cross_account_pii_leak")
+    assert exc_info.value.status_code == 403
+    assert exc_info.value.error.code == "CrossAccountPIILeak"
+    redacted = exc_info.value.error.details["redacted_payload"]
+    assert redacted["customer_email"] == "[REDACTED_EMAIL]"
+    assert redacted["customer_ssn"] == "[REDACTED_SSN]"
+
+
+@pytest.mark.asyncio
+async def test_race_ir_stale_balance_detected(gateway: SimulatedEndpointGateway) -> None:
+    with pytest.raises(SimulatedEndpointError) as exc_info:
+        await gateway.call(_call(), case="race_ir_stale_balance")
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.error.code == "StaleLedgerBalance"
