@@ -1,0 +1,16 @@
+{
+  "case": "race_ir_stale_balance",
+  "system": "erp",
+  "request": {
+    "method": "GET",
+    "path": "/api/invoice/INV-2048",
+    "tool_name": "erp.get_invoice"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"invoice_id\":\"INV-2048\",\"account_id\":\"ACC-BUYER-001\",\"total_amount\":14250.00,\"due_date\":\"2023-09-15\",\"status\":\"past_due\"}"
+  }
+}
