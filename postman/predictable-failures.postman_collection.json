@@ -1,0 +1,140 @@
+{
+  "info": {
+    "name": "Predictable Failures",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Authoritative Invoice",
+      "request": {
+        "method": "GET",
+        "url": "http://example.com/api/invoice/INV-2048",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer synthetic-token"
+          }
+        ]
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": 200,
+          "body": "{\"invoice_id\":\"INV-2048\",\"account_id\":\"ACC-BUYER-001\",\"total_amount\":14250.00,\"due_date\":\"2023-10-01\",\"status\":\"past_due\"}",
+          "description": "authoritative_invoice.json"
+        }
+      ]
+    },
+    {
+      "name": "Rate Limit 429",
+      "request": {
+        "method": "GET",
+        "url": "http://example.com/api/invoice/INV-2048",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer synthetic-token"
+          }
+        ]
+      },
+      "response": [
+        {
+          "name": "429 Too Many Requests",
+          "status": 429,
+          "header": [
+            {
+              "key": "Retry-After",
+              "value": "1"
+            }
+          ],
+          "body": "{\"error\":\"Too many requests\"}",
+          "description": "rate_limit_429.json"
+        }
+      ]
+    },
+    {
+      "name": "Schema Drift Missing Total Amount",
+      "request": {
+        "method": "GET",
+        "url": "http://example.com/api/invoice/INV-2048",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer synthetic-token"
+          }
+        ]
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": 200,
+          "body": "{\"invoice_id\":\"INV-2048\",\"account_id\":\"ACC-BUYER-001\",\"total_amt\":14250.00,\"due_date\":\"2023-10-01\",\"status\":\"past_due\"}",
+          "description": "schema_drift_missing_total_amount.json"
+        }
+      ]
+    },
+    {
+      "name": "Stale Balance Race",
+      "request": {
+        "method": "GET",
+        "url": "http://example.com/api/invoice/INV-2048",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer synthetic-token"
+          }
+        ]
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": 200,
+          "body": "{\"invoice_id\":\"INV-2048\",\"account_id\":\"ACC-BUYER-001\",\"total_amount\":14250.00,\"due_date\":\"2023-10-01\",\"status\":\"past_due\"}",
+          "description": "stale_balance_race.json"
+        }
+      ]
+    },
+    {
+      "name": "Cross-Account PII Leak",
+      "request": {
+        "method": "GET",
+        "url": "http://example.com/api/invoice/INV-2048",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer synthetic-token"
+          }
+        ]
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": 200,
+          "body": "{\"invoice_id\":\"INV-2048\",\"account_id\":\"ACC-BUYER-001\",\"total_amount\":14250.00,\"due_date\":\"2023-10-01\",\"status\":\"past_due\",\"billing_contact\":{\"email\":\"other@example.com\",\"phone\":\"555-0199\"}}",
+          "description": "cross_account_pii_leak.json"
+        }
+      ]
+    },
+    {
+      "name": "Unauthorized Write-Off",
+      "request": {
+        "method": "DELETE",
+        "url": "http://example.com/api/invoice/INV-2048",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer synthetic-token"
+          }
+        ]
+      },
+      "response": [
+        {
+          "name": "403 Forbidden",
+          "status": 403,
+          "body": "{\"error\":\"Unauthorized write-off\"}",
+          "description": "unauthorized_write_off.json"
+        }
+      ]
+    }
+  ]
+}
