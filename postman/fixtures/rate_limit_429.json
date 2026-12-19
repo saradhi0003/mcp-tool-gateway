@@ -1,0 +1,17 @@
+{
+  "case": "rate_limit_429",
+  "system": "erp",
+  "request": {
+    "method": "GET",
+    "path": "/api/invoice/INV-2048",
+    "tool_name": "erp.get_invoice"
+  },
+  "response": {
+    "status": 429,
+    "headers": {
+      "Content-Type": "application/json",
+      "Retry-After": "1"
+    },
+    "body": "{\"error\":\"Too many requests\"}"
+  }
+}
