@@ -1,5 +1,7 @@
 # MCP Tool Gateway
 
+[![One-page overview](docs/one-pager.png)](docs/one-pager.png)
+
 A governed control plane for MCP tool calls: policy tiers, PII redaction, saga idempotency, and OpenTelemetry traces, runnable offline with synthetic data.
 
 [![CI](https://github.com/saradhi0003/mcp-tool-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/saradhi0003/mcp-tool-gateway/actions/workflows/ci.yml)
