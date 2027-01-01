@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MCP Tool Gateway · sample trace demo</title>
+  <style>
+    :root {
+      --bg: #0d1730;
+      --panel: #111d3a;
+      --card: #162446;
+      --line: #2b3b63;
+      --text: #dfe6f3;
+      --muted: #a9b6cf;
+      --gold: #f5c84c;
+      --ok: #3ecf8e;
+      --deny: #ff8a8a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif;
+      line-height: 1.45;
+    }
+    main { max-width: 1080px; margin: 0 auto; padding: 32px 20px 56px; }
+    h1 { margin: 0 0 8px; font-size: 32px; color: #fff; }
+    h1 span { color: var(--gold); }
+    .sub { color: var(--muted); margin: 0 0 8px; }
+    .note { color: #7f8db0; font-size: 14px; margin: 0 0 24px; }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+    .pill {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 13px;
+      background: #15234a;
+    }
+    .span {
+      border: 1.5px solid var(--line);
+      border-radius: 16px;
+      background: var(--panel);
+      padding: 20px 22px;
+      margin-bottom: 16px;
+    }
+    .head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+    h2 { margin: 0; font-size: 20px; color: #fff; }
+    .status { font-weight: 800; letter-spacing: .04em; text-transform: uppercase; font-size: 12px; }
+    .ok { color: var(--ok); }
+    .deny { color: var(--deny); }
+    .meta { color: var(--muted); font-size: 14px; margin: 8px 0 14px; }
+    pre {
+      margin: 0;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 13px;
+      color: #d5def0;
+    }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+    a { color: var(--gold); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>MCP Tool Gateway: <span>sample trace</span></h1>
+    <p class="sub">Static rendering of the committed synthetic OpenTelemetry-style JSONL trace.</p>
+    <p class="note">
+      This page does not call live Jira, PagerDuty, or Postgres. It displays
+      <code>samples/sample-trace.jsonl</code>, produced by
+      <code>uv run python -m src.gateway.cli demo</code> with synthetic identities
+      and <code>@example.test</code> values. Emails and phones in the stored trace
+      are already replaced with <code>&lt;EMAIL&gt;</code> and <code>&lt;PHONE&gt;</code>.
+    </p>
+    <div class="pills">
+      <span class="pill">3 spans</span>
+      <span class="pill">synthetic data only</span>
+      <span class="pill">offline demo</span>
+    </div>
+    <div id="spans"></div>
+    <p class="note">Source sample: samples/sample-trace.jsonl · CLI: python -m src.gateway.cli demo</p>
+  </main>
+  <script>
+    const SAMPLE_TRACE = [
+      {"trace_id": "d4438cf2-ce71-4596-a40c-610a2551f11c", "span_id": "e119dc80-0039-4ce9-8a19-cb177709bb57", "timestamp": 1798838396.3286874, "name": "tool_call", "input": {"call_id": "b6c1cfc6-a34f-4fe4-93dd-41515389e60a", "tool_name": "jira.get_issue", "arguments": {"id": "PROJ-1", "user_email": "<EMAIL>", "phone": "<PHONE>"}, "metadata": {}}, "output": {"call_id": "b6c1cfc6-a34f-4fe4-93dd-41515389e60a", "content": {"status": "success", "tier": "fast", "data": {"id": "PROJ-1", "user_email": "<EMAIL>", "phone": "<PHONE>"}}, "is_error": false, "metadata": {"model_tier": "fast"}}, "attributes": {"policy_tier": "read", "identity_role": "admin"}},
+      {"trace_id": "12d0a730-5ace-45bd-b29d-88a1ed9e4a5a", "span_id": "a15a14a9-efa5-40c1-b45a-21556747b89c", "timestamp": 1798838396.3294194, "name": "tool_call", "input": {"call_id": "1785703a-fc44-40a2-bbdd-8406226fde4c", "tool_name": "pagerduty.trigger", "arguments": {"alert": "synthetic-disk-full", "owner_email": "<EMAIL>"}, "metadata": {}}, "output": {"call_id": "1785703a-fc44-40a2-bbdd-8406226fde4c", "content": {"code": "POLICY_DENIED", "message": "Privileged write to 'pagerduty.trigger' requires admin/operator role", "details": null}, "is_error": true, "metadata": {}}, "attributes": {"policy_tier": "privileged_write", "identity_role": "user", "flagged": true}},
+      {"trace_id": "dcdfb469-4875-4a97-8417-99c7cbf6e9b1", "span_id": "ac8b0332-1a10-4f1f-a367-725738765480", "timestamp": 1798838396.5306268, "name": "saga", "input": {"idempotency_key_prefix": "demo-saga", "steps": [{"call_id": "saga-read-1", "tool_name": "jira.get_issue", "arguments": {"id": "PROJ-1"}, "metadata": {}}, {"call_id": "saga-read-2", "tool_name": "postgres.query", "arguments": {"q": "SELECT invoice_id FROM invoices WHERE account_id = 'ACC-BUYER-001'"}, "metadata": {}}]}, "output": {"first_run": [{"call_id": "saga-read-1", "content": {"status": "success", "tier": "fast", "data": {"id": "PROJ-1"}}, "is_error": false, "metadata": {"model_tier": "fast"}}, {"call_id": "saga-read-2", "content": {"status": "success", "tier": "fast", "data": {"q": "SELECT invoice_id FROM invoices WHERE account_id = 'ACC-BUYER-001'"}}, "is_error": false, "metadata": {"model_tier": "fast"}}], "replay": [{"call_id": "saga-read-1", "content": {"status": "success", "tier": "fast", "data": {"id": "PROJ-1"}}, "is_error": false, "metadata": {"idempotent": true}}, {"call_id": "saga-read-2", "content": {"status": "success", "tier": "fast", "data": {"q": "SELECT invoice_id FROM invoices WHERE account_id = 'ACC-BUYER-001'"}}, "is_error": false, "metadata": {"idempotent": true}}]}, "attributes": {"idempotent_replay": true}}
+    ];
+
+    function summarize(span) {
+      if (span.name === "saga") {
+        const replayOk = (span.output.replay || []).every(step => step.metadata && step.metadata.idempotent);
+        return {
+          title: "Saga replay",
+          status: replayOk ? "Idempotent replay" : "Replay mismatch",
+          ok: replayOk,
+          meta: "Two read steps ran, then the same idempotency prefix was replayed. Replay results are marked idempotent."
+        };
+      }
+      const tool = span.input.tool_name;
+      if (span.output.is_error) {
+        return {
+          title: tool,
+          status: "Denied",
+          ok: false,
+          meta: (span.output.content && span.output.content.message) || "Call returned an error."
+        };
+      }
+      return {
+        title: tool,
+        status: "Allowed",
+        ok: true,
+        meta: "Read call succeeded on the synthetic fast tier. Trace fields show redacted email and phone placeholders."
+      };
+    }
+
+    const root = document.getElementById("spans");
+    SAMPLE_TRACE.forEach((span, index) => {
+      const info = summarize(span);
+      const article = document.createElement("article");
+      article.className = "span";
+
+      const head = document.createElement("div");
+      head.className = "head";
+      const title = document.createElement("h2");
+      title.textContent = `${index + 1}. ${info.title}`;
+      const status = document.createElement("div");
+      status.className = `status ${info.ok ? "ok" : "deny"}`;
+      status.textContent = info.status;
+      head.append(title, status);
+
+      const meta = document.createElement("p");
+      meta.className = "meta";
+      meta.textContent = info.meta;
+
+      const grid = document.createElement("div");
+      grid.className = "grid";
+      const inputPre = document.createElement("pre");
+      inputPre.textContent = JSON.stringify({ input: span.input, attributes: span.attributes }, null, 2);
+      const outputPre = document.createElement("pre");
+      outputPre.textContent = JSON.stringify(span.output, null, 2);
+      grid.append(inputPre, outputPre);
+
+      article.append(head, meta, grid);
+      root.appendChild(article);
+    });
+  </script>
+</body>
+</html>

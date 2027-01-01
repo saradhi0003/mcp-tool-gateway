@@ -1,44 +1,72 @@
 # MCP Tool Gateway
 
-[![One-page overview](docs/one-pager.png)](docs/one-pager.png)
-
-A governed control plane for MCP tool calls: policy tiers, PII redaction, saga idempotency, and OpenTelemetry traces, runnable offline with synthetic data.
+Policy-tiered tool gateway that redacts PII in traces and makes saga retries idempotent, runnable offline with synthetic data.
 
 [![CI](https://github.com/saradhi0003/mcp-tool-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/saradhi0003/mcp-tool-gateway/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
+[![Live demo](https://img.shields.io/badge/demo-sample%20trace-blue.svg)](docs/demo/index.html)
 
-## Problem
+**Live demo:** [static sample-trace page](docs/demo/index.html) · [CLI demo GIF](docs/demo/cli-demo.gif)
 
-Agents that call Jira, PagerDuty, billing, or SQL through MCP need a hard boundary around *what* they may do, *what* leaves the process, and *how* retries stay safe. Without that boundary, a prompt can escalate a read into a privileged write, leak PII into traces, or double-apply a multi-step change. This gateway keeps those decisions in code: allowlists, roles, redaction, and idempotency keys.
+![Offline CLI demo showing an allowed read, a denied privileged write, and an idempotent saga replay](docs/demo/cli-demo.gif)
+
+<!-- walkthrough: pending real-app recording -->
+
+## The idea / problem
+
+Agents that call ticketing, incident, billing, or SQL tools need a hard boundary around *what* they may do, *what* leaves the process, and *how* retries stay safe. Without that boundary, a prompt can escalate a read into a privileged write, leak PII into traces, or double-apply a multi-step change. This gateway keeps those decisions in code: allowlists, roles, redaction, and idempotency keys.
+
+The current demo does not speak the MCP wire protocol and does not call live Jira, PagerDuty, billing, or Postgres. The CLI routes named tools through a synthetic Fast-to-Frontier mock and writes a redacted JSONL trace.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    Client[MCP client or agent] --> Identity[Forwarded identity and roles]
-    Identity --> Policy{Policy tiers}
-    Policy -->|read| Router[Model router and circuit breaker]
-    Policy -->|propose| Router
-    Policy -->|privileged_write| Approval[Admin or operator role plus HMAC approval]
-    Approval --> Saga[Saga coordinator]
-    Router --> Saga
-    Saga --> Idem[Idempotency registry]
-    Idem --> Tools[Synthetic external tools]
-    Tools --> Redact[PII redaction]
-    Redact --> OTel[OpenTelemetry JSONL traces]
-    OTel --> Eval[Golden-case eval export]
+    Caller[CLI demo or caller] --> Identity[IdentityContext: user, org, roles]
+    Identity --> Policy{PolicyEngine allowlist}
+    Policy -->|unknown tool| Deny[POLICY_DENIED]
+    Policy -->|read or propose| Router[ModelRouter]
+    Policy -->|privileged_write without admin or operator| Deny
+    Policy -->|privileged_write with admin or operator| Router
+    Router --> Breaker{Circuit breaker}
+    Breaker -->|open| Open[CIRCUIT_OPEN]
+    Breaker -->|closed or half-open| Mock[Synthetic Fast then Frontier mock]
+    Saga[SagaCoordinator] --> Idem{IdempotencyRegistry}
+    Idem -->|seen step key| Replay[Return stored result]
+    Idem -->|new privileged_write| HMAC{HMAC approval token}
+    HMAC -->|missing or invalid| NeedApproval[APPROVAL_REQUIRED]
+    HMAC -->|valid| Router
+    Idem -->|new read or propose| Router
+    Mock --> Trace[OTelJSONLTracer redacts PII]
+    Deny --> Trace
+    Open --> Trace
+    NeedApproval --> Trace
+    Trace --> JSONL[JSONL trace file]
+    JSONL --> Eval[export-eval golden cases]
+    Fixtures[Postman JSON fixtures] --> Sim[SimulatedEndpointGateway]
 ```
 
-Key decisions:
+Key decisions, matching the code:
 
-- **Policy tiers are deterministic.** Tools are allowlisted as `read`, `propose`, or `privileged_write`. Unknown tools are denied. Privileged writes require an `admin` or `operator` role.
-- **PII is stripped before traces are stored.** Emails, phone numbers, and SSNs in tool inputs and outputs are replaced with typed placeholders.
+- **Policy tiers are deterministic.** `DEFAULT_ALLOWLIST` marks tools as `read`, `propose`, or `privileged_write`. Unknown tools are denied. Privileged writes require an `admin` or `operator` role.
+- **The router is a local mock.** Allowed calls go through a per-tool circuit breaker, then a synthetic Fast call that falls back to Frontier on failure. Successful mock results echo the tool arguments.
+- **PII is stripped when traces are stored.** `OTelJSONLTracer` replaces emails, phone numbers, and SSNs in span inputs and outputs with `<EMAIL>`, `<PHONE>`, and `<SSN>`. CLI stdout still prints the synthetic demo values.
 - **Sagas are idempotent.** Each step is keyed as `{prefix}:step:{n}`. A replay returns the recorded result instead of executing the tool again.
-- **Privileged writes need a bound approval token.** HMAC tokens are tied to the tool name and canonical arguments. The signing secret comes from `APPROVAL_HMAC_SECRET`.
-- **Traces are OpenTelemetry-style JSONL.** Failed or flagged spans can be exported as golden eval cases.
+- **Privileged saga steps need a bound approval token.** HMAC tokens are tied to the tool name and canonical arguments. The signing secret comes from `APPROVAL_HMAC_SECRET`, or a synthetic default when that variable is unset.
+- **Simulated ERP fixtures are a separate path.** `SimulatedEndpointGateway` loads the Postman failure catalog and enforces fixture guardrails. The CLI demo does not call that gateway.
+- **Traces are OpenTelemetry-style JSONL.** Failed or flagged spans can be exported as golden eval cases. The tracer writes JSONL directly; it does not start the OpenTelemetry SDK.
 
-Salesforce Hosted MCP, when present, still owns CRM CRUD, field-level security, and sharing. This gateway governs *external* tools and preserves the forwarded user identity.
+## Features
+
+- Allowlist policy with `read`, `propose`, and `privileged_write` tiers
+- Role checks for privileged writes (`admin` or `operator`)
+- HMAC approval tokens for privileged saga steps
+- In-memory saga idempotency keyed by `{prefix}:step:{n}`
+- Per-tool circuit breaker with a synthetic Fast-to-Frontier fallback
+- PII redaction of emails, phones, and SSNs before JSONL traces are written
+- Offline CLI demo with synthetic identities (`user_demo`, `org_demo`)
+- Eval export of flagged or failed spans
+- Postman predictable-failure catalog and simulated ERP guardrails for 429 throttling, schema drift, cross-account PII, stale ledger reads, and unauthorized write-offs
 
 ## Quickstart
 
@@ -52,32 +80,50 @@ uv run python -m src.gateway.cli demo --trace-out traces.jsonl
 uv run python -m src.gateway.cli export-eval traces.jsonl --out golden_cases.jsonl
 ```
 
-The demo uses synthetic identities (`user_demo`, `@example.test` emails) and writes an OpenTelemetry-style JSONL trace. A committed sample from that path is in [`samples/sample-trace.jsonl`](samples/sample-trace.jsonl).
+The demo uses synthetic identities and writes an OpenTelemetry-style JSONL trace. A committed sample from that path is in [`samples/sample-trace.jsonl`](samples/sample-trace.jsonl). The static page [`docs/demo/index.html`](docs/demo/index.html) renders that sample.
 
 Optional: copy `.env.example` and set `APPROVAL_HMAC_SECRET` for local approval tokens.
 
-## Tests
+## Tech stack
+
+- Python 3.12+
+- Click CLI (`python -m src.gateway.cli`)
+- Pydantic contracts for identity, tool calls, and results
+- pytest and pytest-asyncio
+- uv for install and lockfile
+- GitHub Actions CI
+- Postman collection plus JSON fixtures for simulated ERP failures
+
+## Testing
 
 ```bash
 uv run pytest -q
 ```
 
-CI (`.github/workflows/ci.yml`) runs on pushes and pull requests to `master` and `main`. It installs Python 3.12 with uv and runs the full pytest suite: policy allowlists and role checks, PII redaction, router fallback and circuit breaking, saga idempotency and approval gates, and simulated endpoint guardrails.
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on pushes and pull requests to `master` and `main`. It installs Python 3.12 with uv and runs the full pytest suite: policy allowlists and role checks, PII redaction, router fallback and circuit breaking, saga idempotency and approval gates, CLI trace redaction, and simulated endpoint guardrails. No linter is configured in this repo.
 
-## Demo
+## Security & privacy
 
-This is a CLI library, so the demo is the offline command above plus the committed sample trace. The sample shows:
-
-1. An allowed `jira.get_issue` call whose synthetic email and phone are redacted in the span.
-2. A denied `pagerduty.trigger` call from a non-admin identity, flagged for eval export.
-3. A two-step saga whose replay is marked idempotent.
-
-## Security and guardrails
+This repository uses sample and synthetic data only: `@example.test` / `@example.com` addresses, fake account IDs, and placeholder tokens. Do not point the demo at production systems or commit real tokens, org IDs, or customer data.
 
 - Secrets stay out of the repo. Use environment variables; `.env.example` holds placeholders only.
-- Policy, redaction, approval checks, and idempotency are deterministic code paths. Model routing in this repo is a synthetic Fast-to-Frontier fallback used for local demos.
-- Simulated ERP fixtures cover 429 throttling, schema drift, cross-account PII, stale ledger reads, and unauthorized write-offs. Those fixtures use `@example.com` / `@example.test` addresses and fake identifiers only.
-- Do not point the demo at production systems or commit real tokens, org IDs, or customer data.
+- Policy, redaction, approval checks, and idempotency are deterministic code paths.
+- Simulated ERP fixtures cover 429 throttling, schema drift, cross-account PII, stale ledger reads, and unauthorized write-offs.
+- See [SECURITY.md](SECURITY.md) for reporting.
+
+## Roadmap
+
+- Hosted demo of the static sample-trace page
+- More tool adapters beyond the synthetic allowlist
+- MCP wire-protocol server in front of the gateway
+- Durable idempotency storage beyond the in-memory registry
+- HMAC approval checks on privileged writes that skip the saga coordinator
+
+## One-pager
+
+- Markdown: [docs/ONE-PAGER.md](docs/ONE-PAGER.md)
+- Visual: [docs/one-pager.png](docs/one-pager.png)
+- HTML: [docs/one-pager.html](docs/one-pager.html)
 
 ## License
 
