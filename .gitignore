@@ -8,3 +8,8 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Local demo traces (committed samples live under samples/)
+traces.jsonl
+golden.jsonl
+golden_cases.jsonl

@@ -1,6 +1,7 @@
 import hashlib
 import json
 import hmac
+import os
 from typing import Dict, Optional, Any
 from .contracts import ToolCall
 
@@ -8,8 +9,9 @@ class ApprovalManager:
     """
     Manages short-lived HMAC-signed approval tokens for privileged writes.
     """
-    def __init__(self, secret: str = "synthetic-dev-secret"):
-        self.secret = secret.encode()
+    def __init__(self, secret: Optional[str] = None):
+        resolved = secret or os.environ.get("APPROVAL_HMAC_SECRET") or "synthetic-dev-secret"
+        self.secret = resolved.encode()
 
     def generate_token(self, tool_call: ToolCall) -> str:
         # Bind token to tool name + canonical argument hash
