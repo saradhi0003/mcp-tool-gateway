@@ -100,7 +100,7 @@ Optional: copy `.env.example` and set `APPROVAL_HMAC_SECRET` for local approval 
 uv run pytest -q
 ```
 
-CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on pushes and pull requests to `master` and `main`. It installs Python 3.12 with uv and runs the full pytest suite: policy allowlists and role checks, PII redaction, router fallback and circuit breaking, saga idempotency and approval gates, CLI trace redaction, and simulated endpoint guardrails. No linter is configured in this repo.
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on pushes and pull requests to `main`. It installs Python 3.12 with uv and runs the full pytest suite: policy allowlists and role checks, PII redaction, router fallback and circuit breaking, saga idempotency and approval gates, CLI trace redaction, and simulated endpoint guardrails. No linter is configured in this repo.
 
 ## Security & privacy
 

@@ -15,12 +15,12 @@ uv run pytest -q
 
 ## Making a change
 
-1. Create a branch from `master`.
+1. Create a branch from `main`.
 2. Keep demo data synthetic. Use `@example.test` or `@example.com` addresses and fake identifiers only.
 3. Do not commit `.env` files, real tokens, or production traces.
 4. Add or update tests for behavior changes.
 5. Run `uv run pytest -q` before opening a pull request.
-6. Open a pull request against `master` and fill in the pull request template.
+6. Open a pull request against `main` and fill in the pull request template.
 
 ## Demo commands
 
